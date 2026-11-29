@@ -124,7 +124,11 @@ typedef struct RMutex {
 //@cond
 void mrbc_tick(void);
 mrbc_tcb *mrbc_tcb_new(int regs_size, enum MrbcTaskState task_state, int priority);
-mrbc_tcb *mrbc_create_task(const void *byte_code, mrbc_tcb *tcb);
+mrbc_tcb * mrbc_create_task_from_function(mrbc_irep *irep_blob, mrbc_tcb *tcb);
+mrbc_tcb * mrbc_create_task(const void *byte_code, mrbc_tcb *tcb);
+int mrbc_load_irep_direct(struct VM *vm, mrbc_irep *irep_blob);
+int mrbc_load_mrb_direct(struct VM *vm, mrbc_irep *irep_blob);
+void operand_delete(mrbc_irep *irep);
 int mrbc_delete_task(mrbc_tcb *tcb);
 void mrbc_set_task_name(mrbc_tcb *tcb, const char *name);
 mrbc_tcb *mrbc_find_task(const char *name);
@@ -152,6 +156,7 @@ uint32_t mrbc_deadline_after_ms(mrbc_int_t ms, int *p_overflow);
 int mrbc_deadline_reached(uint32_t deadline);
 void mrbc_register_wakeup(uint32_t wakeup_tick);
 //@endcond
+
 
 #if defined(MRBC_TASK_SCHEDULER_HOOK)
 //================================================

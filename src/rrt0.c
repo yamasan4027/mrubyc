@@ -295,6 +295,25 @@ mrbc_tcb * mrbc_tcb_new( int regs_size, enum MrbcTaskState task_state, int prior
   @param  tcb		Task control block with parameter, or NULL.
   @return Pointer to mrbc_tcb or NULL.
 */
+
+int mrbc_load_irep_direct(struct VM *vm, mrbc_irep *irep_blob)
+{
+
+  vm->top_irep = irep_blob;
+  if( vm->top_irep == NULL ) return -1;
+
+  return mrbc_israised(vm);
+}
+
+int mrbc_load_mrb_direct(struct VM *vm, mrbc_irep *irep_blob)
+{
+
+  vm->exception = mrbc_nil_value();
+   mrbc_load_irep_direct( vm, irep_blob );
+
+  return mrbc_israised(vm);
+}
+
 mrbc_tcb * mrbc_create_task(const void *byte_code, mrbc_tcb *tcb)
 {
   if( !tcb ) tcb = mrbc_tcb_new( MAX_REGS_SIZE, MRBC_TASK_DEFAULT_STATE, MRBC_TASK_DEFAULT_PRIORITY );
@@ -308,6 +327,33 @@ mrbc_tcb * mrbc_create_task(const void *byte_code, mrbc_tcb *tcb)
   }
 
   if( mrbc_load_mrb(&tcb->vm, byte_code) != 0 ) {
+    mrbc_print_vm_exception( &tcb->vm );
+    mrbc_vm_close( &tcb->vm );
+    return NULL;
+  }
+  mrbc_vm_begin( &tcb->vm );
+
+  mrbc_hal_disable_irq();
+  mrbc_task_q_insert(tcb);
+  if( tcb->state & TASKSTATE_READY ) preempt_running_task();
+  mrbc_hal_enable_irq();
+
+  return tcb;
+}
+
+mrbc_tcb * mrbc_create_task_from_function(mrbc_irep *irep_blob, mrbc_tcb *tcb)
+{
+  if( !tcb ) tcb = mrbc_tcb_new( MAX_REGS_SIZE, MRBC_TASK_DEFAULT_STATE, MRBC_TASK_DEFAULT_PRIORITY );
+
+  tcb->priority_preemption = tcb->priority;
+
+  // assign VM ID
+  if( mrbc_vm_open( &tcb->vm ) == NULL ) {
+    mrbc_printf("Error: Can't assign VM-ID.\n");
+    return NULL;
+  }
+
+  if( mrbc_load_mrb_direct(&tcb->vm, irep_blob) != 0 ) {
     mrbc_print_vm_exception( &tcb->vm );
     mrbc_vm_close( &tcb->vm );
     return NULL;
@@ -1407,17 +1453,41 @@ static void c_task_pass(mrbc_vm *vm, mrbc_value v[], int argc)
   Task.create( byte_code, regs_size = nil ) -> Task
 */
 #if MRBC_USE_STRING
+
+void operand_delete(mrbc_irep *irep)
+{
+  irep->ilen-=4;
+  irep->inst+=4;
+}
 static void c_task_create(mrbc_vm *vm, mrbc_value v[], int argc)
 {
-  const char *byte_code;
   int regs_size = MAX_REGS_SIZE;
 
   // check argument.
   if( mrbc_type(v[0]) != MRBC_TT_CLASS ) goto ERROR_ARGUMENT;
 
-  if( argc >= 1 && mrbc_type(v[1]) != MRBC_TT_STRING ) goto ERROR_ARGUMENT;
+  if( argc >= 1 && mrbc_type(v[1]) != MRBC_TT_SYMBOL ) goto ERROR_ARGUMENT;
   mrbc_incref( &v[1] );
-  byte_code = mrbc_string_cstr(&v[1]);
+  const char *sym_name = mrbc_symid_to_str(v[1].sym_id);
+  mrbc_sym sym = v[1].sym_id;
+
+  mrbc_method method;
+  if (mrbc_find_method(&method, MRBC_CLASS(Object), sym) == 0){
+      console_printf("new_task:␣method␣not␣found:␣%s\n",sym_name);   
+       return;
+  }
+
+  if (method.c_func) {
+      console_printf("new_task:␣%s␣is␣a␣C␣method␣(no␣IREP).\n",sym_name);
+      return;
+  }
+
+  operand_delete(method.irep);
+
+  if (!method.irep) {
+      console_printf("new_task:␣%s␣has␣no␣IREP.\n", sym_name);
+       return;
+  }
 
   if( argc >= 2 ) {
     if( mrbc_type(v[2]) != MRBC_TT_INTEGER ) goto ERROR_ARGUMENT;
@@ -1428,7 +1498,7 @@ static void c_task_create(mrbc_vm *vm, mrbc_value v[], int argc)
   mrbc_tcb *tcb = mrbc_tcb_new( regs_size, TASKSTATE_DORMANT, MRBC_TASK_DEFAULT_PRIORITY );
   tcb->vm.flag_permanence = 1;
 
-  if( !mrbc_create_task( byte_code, tcb ) ) return;
+  if( !mrbc_create_task_from_function( method.irep, tcb ) ) return;
 
   // create Instance
   mrbc_value ret = mrbc_instance_new(vm, v[0].cls, sizeof(mrbc_tcb *));
