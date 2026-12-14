@@ -19,6 +19,8 @@
 #include <stdint.h>
 #include <string.h>
 #include <assert.h>
+#include <time.h>
+#include <stdio.h>
 //@endcond
 
 /***** Local headers ********************************************************/
@@ -1461,6 +1463,7 @@ void operand_delete(mrbc_irep *irep)
 }
 static void c_task_create(mrbc_vm *vm, mrbc_value v[], int argc)
 {
+
   int regs_size = MAX_REGS_SIZE;
 
   // check argument.
@@ -1489,24 +1492,6 @@ static void c_task_create(mrbc_vm *vm, mrbc_value v[], int argc)
        return;
   }
 
-  int condition_flag=0;
-
-  if(argc>=2)
-  {
-    if( mrbc_type(v[2]) != MRBC_TT_STRING ) goto ERROR_ARGUMENT;
-    char *condition = mrbc_string_cstr(&v[2]);
-
-    if(0==strcmp("run", condition))
-    {
-      condition_flag=1;
-    }
-    
-    if(0==strcmp("suspend", condition))
-    {
-      condition_flag=0;
-    }
-  }
-
   if( argc >= 3 ) {
     if( mrbc_type(v[3]) != MRBC_TT_INTEGER ) goto ERROR_ARGUMENT;
     regs_size = mrbc_integer(v[3]);
@@ -1515,12 +1500,25 @@ static void c_task_create(mrbc_vm *vm, mrbc_value v[], int argc)
   // create TCBke
   mrbc_tcb *tcb = mrbc_tcb_new( regs_size, TASKSTATE_DORMANT, MRBC_TASK_DEFAULT_PRIORITY );
   tcb->vm.flag_permanence = 1;
-
   if( !mrbc_create_task_from_function( method.irep, tcb ) ) return;
-
-  if(condition_flag==1)
+  if(argc==1)
   {
-  mrbc_start_task(tcb);
+     mrbc_start_task(tcb);
+  }
+
+  if(argc>=2)
+  {
+    if( mrbc_type(v[2]) != MRBC_TT_STRING ) goto ERROR_ARGUMENT;
+    char *condition = mrbc_string_cstr(&v[2]);
+
+    if(0==strcmp("run", condition))
+    {
+      mrbc_start_task(tcb);
+    }
+    else if(0==strcmp("suspend", condition))
+    {
+      
+    }
   }
 
   // create Instance
